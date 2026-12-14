@@ -1,40 +1,36 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { motion } from 'motion/react';
-import NavRail from './NavRail';
+import NavRail, { MobileNav } from './NavRail';
 import StatusLine from './StatusLine';
-import { EASE_OUT, getTransition } from '../lib/motion';
-import useReducedMotion from '../hooks/useReducedMotion';
 
 export default function AppLayout() {
-  const location = useLocation();
-  const reducedMotion = useReducedMotion();
-  const hasMountedRef = useRef(false);
-
-  useEffect(() => {
-    hasMountedRef.current = true;
-  }, []);
-
-  const shouldAnimateRoute = hasMountedRef.current && !reducedMotion;
+  const { pathname } = useLocation();
+  const fullBleed = pathname === '/map';
 
   return (
-    <div className="flex min-h-screen bg-paper text-ink font-sans">
+    <div className="flex h-screen overflow-hidden bg-paper text-ink">
       <NavRail />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
         <StatusLine />
-        <main className="flex-1 p-6 overflow-auto">
-          <motion.div
-            key={location.pathname}
-            initial={shouldAnimateRoute ? { opacity: 0, y: 8 } : false}
-            animate={{ opacity: 1, y: 0 }}
-            transition={getTransition(
-              { duration: 0.18, ease: EASE_OUT },
-              reducedMotion,
-            )}
-          >
-            <Outlet />
-          </motion.div>
+        <main
+          className={`min-h-0 flex-1 ${
+            fullBleed ? 'relative overflow-hidden' : 'overflow-y-auto'
+          }`}
+        >
+          {fullBleed ? (
+            <div className="fade-in absolute inset-0">
+              <Outlet />
+            </div>
+          ) : (
+            <div
+              key={pathname}
+              className="page-in mx-auto w-full max-w-[1280px] px-5 py-8 md:px-10 md:py-10"
+            >
+              <Outlet />
+            </div>
+          )}
         </main>
+        <MobileNav />
       </div>
     </div>
   );

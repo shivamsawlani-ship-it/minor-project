@@ -1,17 +1,26 @@
-import { useReducedMotion as useMotionReducedMotion } from 'motion/react';
-import { getSheetTransition, getTransition } from '../lib/motion';
+import { useEffect, useState } from 'react';
 
-export function useReducedMotion() {
-  return Boolean(useMotionReducedMotion());
+const QUERY = '(prefers-reduced-motion: reduce)';
+
+export default function useReducedMotion() {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia(QUERY).matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia(QUERY);
+    const onChange = () => setReduced(mq.matches);
+    onChange();
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else mq.removeListener(onChange);
+    };
+  }, []);
+
+  return reduced;
 }
-
-export function useMotionTransitions() {
-  const reduced = useReducedMotion();
-  return {
-    reduced,
-    sheetTransition: getSheetTransition(reduced),
-    withReduced: (transition) => getTransition(transition, reduced),
-  };
-}
-
-export default useReducedMotion;

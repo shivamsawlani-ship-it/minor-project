@@ -32,10 +32,7 @@ async function request(path, options = {}) {
   let response;
   try {
     response = await fetch(path, { ...options, headers });
-  } catch (err) {
-    if (err?.name === 'AbortError') {
-      throw err;
-    }
+  } catch {
     throw new Error('Could not reach the server. Check that the backend is running on port 8000.');
   }
 
@@ -114,11 +111,10 @@ export async function lookupWard(lat, lon) {
   return request(`/api/v1/wards/lookup?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
 }
 
-export async function whatIf(body, options = {}) {
+export async function whatIf(body) {
   return request('/api/v1/whatif', {
     method: 'POST',
     body,
-    ...options,
   });
 }
 

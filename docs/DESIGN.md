@@ -1,27 +1,82 @@
-DESIGN.md — HeatWatch Ahmedabad
+# HeatWatch Ahmedabad: design system
 
-Concept: a municipal heat bulletin for people who must act on it. The map and day scrubber are the one memorable thing. Everything else is quiet and plain.
+This replaces the earlier flat, no-motion spec. The product is still a public-health
+tool, so clarity comes first, but it now has a deliberate look and a small set of
+motion rules.
 
-COLOURS (use only these)
-Ink #22303A text | Paper #F2F4F3 page | River #C9D6DB borders, quiet panels | Slate #5E7079 secondary text
-Risk scale (used ONLY for risk): Low #BFD8D2, Moderate #F2C75C, High #E07B39, Extreme #A4243B
-Put these in tailwind.config as named colours: ink, paper, river, slate, risk-low, risk-moderate, risk-high, risk-extreme. No other colours.
+## Concept
 
-TYPE
-Headings and big scores: Bricolage Grotesque. Interface text: Public Sans. Advisory previews: Noto Sans Gujarati and Noto Sans Devanagari. Tabular numerals (font-variant-numeric: tabular-nums) on every number in tables and scores. Sentence case everywhere.
+A thermal instrument. The interface is dark by default (light theme available from
+the toggle in the top bar) so that the risk colours read like a heat camera. One
+colour scale carries the meaning everywhere: the four risk levels. Everything else
+is neutral.
 
-LAYOUT
-Full-height map. Slim left nav rail with no card styling, just a 1px River right border. Ward sheet slides in from the right. Scrubber docked at the bottom of the map. Plain-text status line at top: "Forecast issued 6:00 am, covers Sat 28 Nov to Wed 2 Dec". Left-align everything. No centred hero sections.
+## Tokens
 
-HARD RULES
-- No gradients, glass blur, glow, shadows heavier than none, or grids of identical rounded cards.
-- One 6px border radius, on controls only (buttons, inputs). Panels and tables are square with 1px River rules.
-- Dashboard = ruled table and large figures, not cards.
-- Icons: Lucide only, one stroke width (1.75), no emoji.
-- No tracked all-caps labels above headings. No "A · B · C" meta strings. No arrows added to button text.
-- No scroll-in or decorative animations. Motion only answers a user action or a data change, never on idle. Allowed cases: ward colour fade, sheet slide, number tween, scrubber indicator, what-if tween, alert status change, hold-to-send, route fade. Every animation respects prefers-reduced-motion; durations are 120ms for hover/focus and 250ms for colour and panel changes (never above 300ms except replay autoplay), with ease-out for entering, ease-in-out for moving, and no bounce or overshoot.
-- Copy is plain and specific: "12 wards at High or Extreme today", "Approve and send". Errors say what happened and what to do next.
-- Level is always shown as text as well as colour.
-- Visible keyboard focus (2px Ink outline, 2px offset). Readable on a projector.
-- Basemap: CARTO Positron. Ward outline 1px River, selected ward 3px Ink, fill opacity 0.75.
-- Dates look like "Sat 28 Nov". Ward ids are zero-padded strings "01" to "48".
+Neutrals are CSS variables (`src/index.css`) so both themes share one set of classes.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `paper` | #0A1116 | #EEF1F0 | page background |
+| `panel` | #101A21 | #FFFFFF | panels, sheets |
+| `raise` | #17242E | #F6F8F7 | inputs, hover, inset areas |
+| `river` | #243642 | #CCD8DD | borders, tracks |
+| `slate` | #8EA2AE | #5A6D77 | secondary text |
+| `ink` | #E7EEF2 | #1D2A33 | primary text, primary buttons |
+
+Risk scale (same in both themes): Low `#5BBFAE`, Moderate `#F4C84E`, High `#F28A3A`,
+Extreme `#E23D55`. Thresholds from the API: below 25, 50, 75, and 75 or more.
+A level is never shown by colour alone; the word always appears with it.
+
+## Type
+
+- Bricolage Grotesque for headings and large figures. Optical size is automatic, so
+  big numbers get the display cut.
+- Public Sans for everything else. All numbers use tabular figures.
+- Noto Sans Devanagari and Gujarati for Hindi and Gujarati advisories.
+- Sentence case labels. No tracked all-caps eyebrows.
+
+## Shape
+
+Controls use a 10px radius, panels 16px. Surfaces are flat `panel`s with a 1px border.
+`glass` (blurred translucent) is only for overlays that sit on the map.
+
+## The memorable moment
+
+The dashboard hero: one very large count of wards at High or Extreme, with all 48
+wards as a heat mosaic beneath it. The mosaic sweeps in once on load and then
+cross-fades when the day changes. Everything else stays quiet.
+
+## Motion rules
+
+Motion either answers something the person did, or draws attention to danger.
+
+Allowed:
+- Page fade and rise on route change (400ms).
+- Dashboard load sequence: hero count-up, mosaic sweep, panels rising in order.
+- Day change: ward colours cross-fade (about 450ms), numbers tween, the tab pill glides.
+- Ward sheet slides in (400ms); gauge arc sweeps; factor bars grow.
+- What-if: score, gauge and factor bars ease to the new result.
+- Alerts: status track fills, hold-to-send progress fills.
+- Extreme wards on the map pulse their outline (attention to danger, the only idle motion).
+- The live indicator in the top bar pulses.
+
+Not allowed: scroll-triggered reveals, parallax, bounce or overshoot easing, motion that
+repeats on idle for decoration, anything over 1.1s except the replay autoplay.
+
+Easing: `cubic-bezier(0.2, 0.8, 0.2, 1)` for entrances and moves.
+
+Reduced motion: `prefers-reduced-motion` removes all animation and transition time
+globally (see the end of `index.css`), and number tweening switches off in JS.
+
+## Components
+
+`RiskGauge`, `HeatMosaic`, `SlidingTabs`, `AnimatedNumber`, `HoldButton`, `RiskBadge`,
+`Skeleton`, `PageHeader`, `Logo`. Loading states use skeletons shaped like the final
+content, never bare "Loading..." text.
+
+## Accessibility
+
+Visible 2px focus ring on every control. Tabs support arrow keys. The hold-to-send
+button works with a held Space or Enter, and a plain click from assistive technology
+confirms immediately. Errors say what happened and what to do next.

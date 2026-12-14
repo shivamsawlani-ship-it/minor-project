@@ -1,77 +1,65 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { animate, useMotionValue } from 'motion/react';
 import useReducedMotion from '../hooks/useReducedMotion';
-import { DURATION, EASE_OUT } from '../lib/motion';
 
-function defaultFormat(current, target) {
-  const str = String(target);
-  const dotIndex = str.indexOf('.');
-  if (dotIndex === -1) {
-    return String(Math.round(current));
-  }
-  const decimals = str.length - dotIndex - 1;
-  return Number(current).toFixed(decimals);
-}
-
-export default function AnimatedNumber({ value, format, className = '' }) {
-  const reducedMotion = useReducedMotion();
-  const isNumeric = typeof value === 'number' && Number.isFinite(value);
-  const target = isNumeric ? value : 0;
-
-  const formatRef = useRef(format);
-  formatRef.current = format;
-
-  const motionValue = useMotionValue(target);
-  const [display, setDisplay] = useState(() =>
-    isNumeric
-      ? format
-        ? format(target)
-        : defaultFormat(target, target)
-      : (value ?? ''),
-  );
-  const prevTargetRef = useRef(target);
+/**
+ * Tweens between numeric values. Set animateOnMount to count up from zero
+ * the first time it appears.
+ */
+export default function AnimatedNumber({
+  value,
+  decimals = 0,
+  duration = 750,
+  animateOnMount = false,
+  format,
+  className = '',
+  style,
+}) {
+  const reduced = useReducedMotion();
+  const initial = typeof value === 'number' && !Number.isNaN(value) ? value : 0;
+  const [display, setDisplay] = useState(animateOnMount ? 0 : initial);
+  const fromRef = useRef(animateOnMount ? 0 : initial);
+  const rafRef = useRef(0);
 
   useEffect(() => {
-    if (!isNumeric) {
-      setDisplay(value ?? '');
+    if (typeof value !== 'number' || Number.isNaN(value)) return undefined;
+    if (reduced) {
+      fromRef.current = value;
+      setDisplay(value);
       return undefined;
     }
-
-    const fmt = (num) =>
-      formatRef.current
-        ? formatRef.current(num)
-        : defaultFormat(num, target);
-
-    if (reducedMotion || prevTargetRef.current === target) {
-      motionValue.set(target);
-      setDisplay(fmt(target));
-      prevTargetRef.current = target;
+    const from = fromRef.current;
+    const to = value;
+    if (from === to) {
+      setDisplay(to);
       return undefined;
     }
-
-    const start = prevTargetRef.current;
-    prevTargetRef.current = target;
-    motionValue.set(start);
-
-    const controls = animate(motionValue, target, {
-      duration: DURATION.base,
-      ease: EASE_OUT,
-      onUpdate: (latest) => {
-        setDisplay(fmt(latest));
-      },
-      onComplete: () => {
-        setDisplay(fmt(target));
-      },
-    });
-
-    return () => {
-      controls.stop();
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const current = from + (to - from) * eased;
+      fromRef.current = current;
+      setDisplay(current);
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(step);
+      } else {
+        fromRef.current = to;
+        setDisplay(to);
+      }
     };
-  }, [target, isNumeric, value, reducedMotion, motionValue]);
+    rafRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [value, duration, reduced]);
+
+  const shown = format
+    ? format(display)
+    : decimals > 0
+      ? display.toFixed(decimals)
+      : String(Math.round(display));
 
   return (
-    <span className={className ? `tabular-nums ${className}` : 'tabular-nums'}>
-      {display}
+    <span className={`tabular-nums ${className}`} style={style}>
+      {shown}
     </span>
   );
 }
