@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { FileText, CheckCircle2, Send } from 'lucide-react';
 import {
   getAlerts,
   getRiskMap,
@@ -9,6 +11,13 @@ import {
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { formatDate, CATEGORY_ORDER, WARD_ZONES } from '../lib/risk';
+import {
+  DURATION,
+  EASE_IN_OUT,
+  EASE_OUT,
+  getTransition,
+} from '../lib/motion';
+import useReducedMotion from '../hooks/useReducedMotion';
 
 const LANGUAGES = [
   { code: 'en', label: 'English', fontClass: 'font-sans' },
@@ -16,8 +25,178 @@ const LANGUAGES = [
   { code: 'gu', label: 'ગુજરાતી', fontClass: 'font-gujarati' },
 ];
 
+const HOLD_DURATION_MS = 800;
+
+function StatusChip({ status, reducedMotion }) {
+  const config = {
+    draft: {
+      classes: 'border border-river text-slate',
+      Icon: FileText,
+    },
+    approved: {
+      classes: 'border border-river text-ink',
+      Icon: CheckCircle2,
+    },
+    sent: {
+      classes: 'border border-river bg-river text-ink',
+      Icon: Send,
+    },
+    failed: {
+      classes: 'border border-river text-risk-extreme',
+      Icon: null,
+    },
+  }[status] || {
+    classes: 'border border-river text-slate',
+    Icon: null,
+  };
+
+  const Icon = config.Icon;
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.span
+        key={status}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={getTransition(
+          { duration: 0.15, ease: EASE_OUT },
+          reducedMotion,
+        )}
+        className={`${config.classes} text-xs px-2 py-0.5 inline-flex items-center gap-1`}
+      >
+        {Icon && <Icon size={12} strokeWidth={1.75} className="shrink-0" />}
+        <span>{status}</span>
+      </motion.span>
+    </AnimatePresence>
+  );
+}
+
+function HoldToSendButton({ disabled, sending, reducedMotion, onConfirm }) {
+  const [holding, setHolding] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const rafRef = useRef(null);
+  const timeoutRef = useRef(null);
+  const startTimeRef = useRef(0);
+  const completedRef = useRef(false);
+
+  const cancelHold = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    setHolding(false);
+    setProgress(0);
+  };
+
+  useEffect(() => {
+    if (disabled) {
+      cancelHold();
+    }
+    return () => cancelHold();
+  }, [disabled]);
+
+  const startHold = () => {
+    if (disabled || holding) return;
+    completedRef.current = false;
+    setHolding(true);
+    startTimeRef.current = performance.now();
+
+    if (reducedMotion) {
+      setProgress(1);
+      timeoutRef.current = setTimeout(() => {
+        completedRef.current = true;
+        cancelHold();
+        onConfirm();
+      }, HOLD_DURATION_MS);
+      return;
+    }
+
+    const tick = (now) => {
+      const elapsed = now - startTimeRef.current;
+      const ratio = Math.min(1, elapsed / HOLD_DURATION_MS);
+      setProgress(ratio);
+
+      if (ratio >= 1) {
+        completedRef.current = true;
+        cancelHold();
+        onConfirm();
+        return;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  const handleKeyDown = (e) => {
+    if (disabled) return;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!e.repeat && !holding) {
+        startHold();
+      }
+    }
+  };
+
+  const handleKeyUp = (e) => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!completedRef.current) {
+        cancelHold();
+      }
+    }
+  };
+
+  return (
+    <div className="inline-flex flex-col items-stretch">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label="Hold to send alert (press and hold pointer, Space, or Enter for 0.8 seconds)"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          startHold();
+        }}
+        onPointerUp={() => {
+          if (!completedRef.current) cancelHold();
+        }}
+        onPointerLeave={() => {
+          if (!completedRef.current) cancelHold();
+        }}
+        onPointerCancel={() => {
+          if (!completedRef.current) cancelHold();
+        }}
+        onBlur={() => {
+          if (!completedRef.current) cancelHold();
+        }}
+        onKeyDown={handleKeyDown}
+        onKeyUp={handleKeyUp}
+        className="py-1.5 px-4 bg-ink text-paper text-xs font-medium rounded-control hover:opacity-90 disabled:opacity-40 transition-colors duration-[120ms] select-none"
+      >
+        {sending
+          ? 'Sending...'
+          : holding
+            ? 'Hold to confirm...'
+            : 'Hold to send'}
+      </button>
+      <div className="w-full h-px bg-river mt-1" aria-hidden="true">
+        <div
+          className="h-px bg-ink"
+          style={{ width: `${Math.round(progress * 100)}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function AlertsPage() {
-  const { user, isApprover, isAuthenticated } = useAuth();
+  const { isApprover, isAuthenticated } = useAuth();
+  const reducedMotion = useReducedMotion();
 
   // Wards & Selection (Step 1)
   const [wards, setWards] = useState([]);
@@ -41,6 +220,7 @@ export default function AlertsPage() {
   const [alerts, setAlerts] = useState([]);
   const [loadingAlerts, setLoadingAlerts] = useState(true);
   const [alertsError, setAlertsError] = useState(null);
+  const [newDraftId, setNewDraftId] = useState(null);
 
   // Load today's risk map for Step 1
   useEffect(() => {
@@ -71,7 +251,10 @@ export default function AlertsPage() {
       })
       .catch((err) => {
         if (!isMounted) return;
-        setActionError(err.message || 'Could not load wards for selection.');
+        setActionError(
+          err.message ||
+            'Could not load wards for selection. Refresh the page to try again.',
+        );
         setLoadingWards(false);
       });
 
@@ -90,7 +273,10 @@ export default function AlertsPage() {
         setLoadingAlerts(false);
       })
       .catch((err) => {
-        setAlertsError(err.message || 'Could not load alert history.');
+        setAlertsError(
+          err.message ||
+            'Could not load alert history. Click Refresh to try again.',
+        );
         setLoadingAlerts(false);
       });
   };
@@ -148,10 +334,14 @@ export default function AlertsPage() {
         ...prev,
         [langCode]: draft.message,
       }));
+      setNewDraftId(draft.id);
       setCurrentDraft(draft);
       refreshAlerts();
     } catch (err) {
-      setActionError(err.message || 'Failed to create alert draft.');
+      setActionError(
+        err.message ||
+          'Failed to create alert draft. Check your selection and try again.',
+      );
     } finally {
       setCreatingDraft(false);
     }
@@ -177,7 +367,10 @@ export default function AlertsPage() {
       setCurrentDraft(updated);
       refreshAlerts();
     } catch (err) {
-      setActionError(err.message || 'Failed to approve alert.');
+      setActionError(
+        err.message ||
+          'Failed to approve alert. Verify your approver session and try again.',
+      );
     } finally {
       setActionLoading(false);
     }
@@ -200,7 +393,10 @@ export default function AlertsPage() {
 
       refreshAlerts();
     } catch (err) {
-      setActionError(err.message || 'Failed to send alert.');
+      setActionError(
+        err.message ||
+          'Failed to send alert. Check your session or connection and try again.',
+      );
     } finally {
       setActionLoading(false);
     }
@@ -320,26 +516,45 @@ export default function AlertsPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4">
-          {/* Language Tabs */}
-          <div className="flex border-b border-river">
-            {LANGUAGES.map((lang) => {
-              const isActive = selectedLang === lang.code;
-              return (
-                <button
-                  key={lang.code}
-                  type="button"
-                  onClick={() => handleTabChange(lang.code)}
-                  className={`px-4 py-2 text-xs transition-none border-b-2 -mb-px ${
-                    isActive
-                      ? 'border-ink text-ink font-medium'
-                      : 'border-transparent text-slate hover:text-ink'
-                  }`}
-                >
-                  {lang.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* Language Tabs with sliding layoutId underline */}
+          <LayoutGroup id="alert-language-tabs">
+            <div
+              className="flex border-b border-river"
+              role="tablist"
+              aria-label="Advisory language"
+            >
+              {LANGUAGES.map((lang) => {
+                const isActive = selectedLang === lang.code;
+                return (
+                  <button
+                    key={lang.code}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleTabChange(lang.code)}
+                    className={`relative px-4 py-2 text-xs transition-colors duration-[120ms] -mb-px ${
+                      isActive
+                        ? 'text-ink font-medium'
+                        : 'text-slate hover:text-ink'
+                    }`}
+                  >
+                    <span>{lang.label}</span>
+                    {isActive && (
+                      <motion.span
+                        layoutId="alert-lang-underline"
+                        transition={getTransition(
+                          { duration: DURATION.base, ease: EASE_IN_OUT },
+                          reducedMotion,
+                        )}
+                        className="absolute left-0 right-0 bottom-0 h-[2px] bg-ink"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
 
           {/* Channel Select & Create Button */}
           <div className="flex items-center gap-3">
@@ -362,7 +577,7 @@ export default function AlertsPage() {
               type="button"
               disabled={creatingDraft || selectedWardIds.length === 0}
               onClick={() => handleCreateOrPreviewDraft(selectedLang)}
-              className="py-1.5 px-4 bg-ink text-paper text-xs font-medium rounded-control hover:opacity-90 disabled:opacity-50 transition-none"
+              className="py-1.5 px-4 bg-ink text-paper text-xs font-medium rounded-control hover:opacity-90 disabled:opacity-50 transition-colors duration-[120ms]"
             >
               {creatingDraft ? 'Creating draft...' : 'Create draft'}
             </button>
@@ -371,18 +586,38 @@ export default function AlertsPage() {
 
         {/* Message preview container */}
         <div className="border border-river p-4 min-h-[100px] bg-paper">
-          {activeMessage ? (
-            <p
-              className={`text-sm text-ink leading-relaxed whitespace-pre-wrap ${activeLangConfig.fontClass}`}
-            >
-              {activeMessage}
-            </p>
-          ) : (
-            <p className="text-xs text-slate italic">
-              Click &quot;Create draft&quot; or choose a language tab to preview
-              advisory message.
-            </p>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            {activeMessage ? (
+              <motion.p
+                key={`${selectedLang}-${activeMessage}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={getTransition(
+                  { duration: 0.15, ease: EASE_OUT },
+                  reducedMotion,
+                )}
+                className={`text-sm text-ink leading-relaxed whitespace-pre-wrap ${activeLangConfig.fontClass}`}
+              >
+                {activeMessage}
+              </motion.p>
+            ) : (
+              <motion.p
+                key="empty-preview"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={getTransition(
+                  { duration: 0.15, ease: EASE_OUT },
+                  reducedMotion,
+                )}
+                className="text-xs text-slate italic"
+              >
+                Click &quot;Create draft&quot; or choose a language tab to preview
+                advisory message.
+              </motion.p>
+            )}
+          </AnimatePresence>
         </div>
       </section>
 
@@ -421,14 +656,15 @@ export default function AlertsPage() {
 
               <div className="flex items-center gap-2">
                 <span className="text-slate">Status:</span>
-                <span className="border border-river px-2 py-0.5 text-xs text-ink">
-                  {currentDraft.status}
-                </span>
+                <StatusChip
+                  status={currentDraft.status}
+                  reducedMotion={reducedMotion}
+                />
               </div>
             </div>
 
             {/* Action Buttons & Permissions */}
-            <div className="pt-2 flex flex-wrap items-center gap-3">
+            <div className="pt-2 flex flex-wrap items-start gap-3">
               {isApprover ? (
                 <>
                   <button
@@ -437,25 +673,23 @@ export default function AlertsPage() {
                       actionLoading || currentDraft.status !== 'draft'
                     }
                     onClick={handleApprove}
-                    className="py-1.5 px-4 bg-ink text-paper text-xs font-medium rounded-control hover:opacity-90 disabled:opacity-40 transition-none"
+                    className="py-1.5 px-4 bg-ink text-paper text-xs font-medium rounded-control hover:opacity-90 disabled:opacity-40 transition-colors duration-[120ms]"
                   >
                     {actionLoading && currentDraft.status === 'draft'
                       ? 'Approving...'
                       : 'Approve'}
                   </button>
 
-                  <button
-                    type="button"
+                  <HoldToSendButton
                     disabled={
                       actionLoading || currentDraft.status !== 'approved'
                     }
-                    onClick={handleSend}
-                    className="py-1.5 px-4 bg-ink text-paper text-xs font-medium rounded-control hover:opacity-90 disabled:opacity-40 transition-none"
-                  >
-                    {actionLoading && currentDraft.status === 'approved'
-                      ? 'Sending...'
-                      : 'Send'}
-                  </button>
+                    sending={
+                      actionLoading && currentDraft.status === 'approved'
+                    }
+                    reducedMotion={reducedMotion}
+                    onConfirm={handleSend}
+                  />
                 </>
               ) : (
                 <div className="text-xs text-slate">
@@ -512,7 +746,7 @@ export default function AlertsPage() {
           </div>
         )}
 
-        {loadingAlerts ? (
+        {loadingAlerts && alerts.length === 0 ? (
           <div className="py-6 text-xs text-slate">Loading history...</div>
         ) : alerts.length === 0 ? (
           <div className="py-6 text-xs text-slate">
@@ -537,10 +771,24 @@ export default function AlertsPage() {
               </thead>
               <tbody>
                 {alerts.map((alert) => {
+                  const isNewDraft =
+                    newDraftId !== null &&
+                    alert.id === newDraftId &&
+                    alert.status === 'draft';
                   return (
-                    <tr
+                    <motion.tr
                       key={alert.id}
-                      className="border-b border-river text-sm text-ink hover:bg-river/10 transition-none"
+                      initial={
+                        isNewDraft && !reducedMotion
+                          ? { opacity: 0, y: -8 }
+                          : false
+                      }
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={getTransition(
+                        { duration: 0.2, ease: EASE_OUT },
+                        reducedMotion,
+                      )}
+                      className="border-b border-river text-sm text-ink hover:bg-river/10 transition-colors duration-[120ms]"
                     >
                       <td className="py-2.5 tabular-nums text-slate">
                         #{alert.id}
@@ -558,41 +806,24 @@ export default function AlertsPage() {
                         {alert.language === 'en'
                           ? 'English'
                           : alert.language === 'hi'
-                          ? 'Hindi'
-                          : alert.language === 'gu'
-                          ? 'Gujarati'
-                          : alert.language}
+                            ? 'Hindi'
+                            : alert.language === 'gu'
+                              ? 'Gujarati'
+                              : alert.language}
                       </td>
                       <td className="py-2.5 text-xs text-slate capitalize">
                         {alert.channel}
                       </td>
                       <td className="py-2.5">
-                        {/* Status text chip: 1px River border, square */}
-                        {alert.status === 'draft' && (
-                          <span className="border border-river text-slate text-xs px-2 py-0.5 inline-block">
-                            draft
-                          </span>
-                        )}
-                        {alert.status === 'approved' && (
-                          <span className="border border-river text-ink text-xs px-2 py-0.5 inline-block">
-                            approved
-                          </span>
-                        )}
-                        {alert.status === 'sent' && (
-                          <span className="border border-river bg-river text-ink text-xs px-2 py-0.5 inline-block">
-                            sent
-                          </span>
-                        )}
-                        {alert.status === 'failed' && (
-                          <span className="border border-river text-risk-extreme text-xs px-2 py-0.5 inline-block">
-                            failed
-                          </span>
-                        )}
+                        <StatusChip
+                          status={alert.status}
+                          reducedMotion={reducedMotion}
+                        />
                       </td>
                       <td className="py-2.5 text-xs text-slate">
                         {alert.created_by || '—'}
                       </td>
-                    </tr>
+                    </motion.tr>
                   );
                 })}
               </tbody>
@@ -603,4 +834,3 @@ export default function AlertsPage() {
     </div>
   );
 }
-

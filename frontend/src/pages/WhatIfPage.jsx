@@ -1,11 +1,17 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { whatIf } from '../api/client';
 import {
   AHMEDABAD_WARDS,
   CATEGORY_COLORS,
 } from '../lib/risk';
+import { DURATION, EASE_OUT, getTransition } from '../lib/motion';
+import useReducedMotion from '../hooks/useReducedMotion';
+import AnimatedNumber from '../components/AnimatedNumber';
 
 export default function WhatIfPage() {
+  const reducedMotion = useReducedMotion();
+
   const [wardId, setWardId] = useState('01');
   const [temperature, setTemperature] = useState(40);
   const [humidity, setHumidity] = useState(35);
@@ -22,37 +28,64 @@ export default function WhatIfPage() {
   const [compareLoading, setCompareLoading] = useState(false);
 
   const debounceTimerRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const requestIdRef = useRef(0);
 
-  // Debounced simulation
+  // Debounced simulation (250ms) with AbortController & stale response guard
   useEffect(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
 
     debounceTimerRef.current = setTimeout(() => {
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const reqId = ++requestIdRef.current;
+
       setLoading(true);
       setError(null);
 
-      whatIf({
-        ward_id: wardId,
-        temperature: parseFloat(temperature),
-        humidity: parseFloat(humidity),
-        wind_speed: parseFloat(wind),
-        solar_radiation: parseFloat(solar),
-      })
+      whatIf(
+        {
+          ward_id: wardId,
+          temperature: parseFloat(temperature),
+          humidity: parseFloat(humidity),
+          wind_speed: parseFloat(wind),
+          solar_radiation: parseFloat(solar),
+        },
+        { signal: controller.signal },
+      )
         .then((res) => {
+          if (controller.signal.aborted || reqId !== requestIdRef.current) {
+            return;
+          }
           setResult(res);
           setLoading(false);
         })
         .catch((err) => {
+          if (
+            err?.name === 'AbortError' ||
+            controller.signal.aborted ||
+            reqId !== requestIdRef.current
+          ) {
+            return;
+          }
           setError(err.message || 'Simulation request failed.');
           setLoading(false);
         });
-    }, 300);
+    }, 250);
 
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
       }
     };
   }, [wardId, temperature, humidity, wind, solar]);
@@ -137,7 +170,7 @@ export default function WhatIfPage() {
           type="button"
           onClick={handleComparePreset}
           disabled={compareLoading}
-          className="py-1.5 px-3 bg-paper border border-river text-ink text-xs font-medium rounded-control hover:bg-river/30 disabled:opacity-50 transition-none"
+          className="py-1.5 px-3 bg-paper border border-river text-ink text-xs font-medium rounded-control hover:bg-river/30 disabled:opacity-50 transition-colors duration-[120ms]"
         >
           {compareLoading
             ? 'Running comparison...'
@@ -155,7 +188,7 @@ export default function WhatIfPage() {
 
           {/* Temperature */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between text-xs tabular-nums">
               <label htmlFor="temp-slider" className="text-slate">
                 Max temperature (°C)
               </label>
@@ -192,7 +225,7 @@ export default function WhatIfPage() {
 
           {/* Humidity */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between text-xs tabular-nums">
               <label htmlFor="hum-slider" className="text-slate">
                 Relative humidity (%)
               </label>
@@ -229,7 +262,7 @@ export default function WhatIfPage() {
 
           {/* Wind Speed */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between text-xs tabular-nums">
               <label htmlFor="wind-slider" className="text-slate">
                 Wind speed (m/s)
               </label>
@@ -266,7 +299,7 @@ export default function WhatIfPage() {
 
           {/* Solar Radiation */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between text-xs tabular-nums">
               <label htmlFor="solar-slider" className="text-slate">
                 Solar radiation (W/m²)
               </label>
@@ -306,7 +339,28 @@ export default function WhatIfPage() {
         </div>
 
         {/* Right Column: Live Output */}
-        <div className="border border-river p-6 space-y-6">
+        <div className="relative border border-river p-6 space-y-6">
+          <AnimatePresence>
+            {loading && (
+              <motion.div
+                key="whatif-progress"
+                aria-hidden="true"
+                initial={
+                  reducedMotion
+                    ? { opacity: 1, scaleX: 1 }
+                    : { opacity: 1, scaleX: 0 }
+                }
+                animate={{ opacity: 1, scaleX: 0.85 }}
+                exit={{ opacity: 0 }}
+                transition={getTransition(
+                  { duration: DURATION.base, ease: EASE_OUT },
+                  reducedMotion,
+                )}
+                className="absolute top-0 left-0 right-0 h-[2px] bg-ink origin-left"
+              />
+            )}
+          </AnimatePresence>
+
           <div className="flex items-start justify-between">
             <div>
               <span className="text-xs text-slate block">Simulation result</span>
@@ -319,7 +373,9 @@ export default function WhatIfPage() {
               </span>
             </div>
             {loading && (
-              <span className="text-xs text-slate">Simulating...</span>
+              <span className="text-xs text-slate" role="status" aria-live="polite">
+                Simulating...
+              </span>
             )}
           </div>
 
@@ -327,21 +383,34 @@ export default function WhatIfPage() {
             <div className="space-y-6">
               {/* Large Score & Level */}
               <div className="flex items-baseline gap-3 pt-2">
-                <span className="font-heading text-4xl font-bold tabular-nums text-ink">
-                  {Math.round(result.risk_score)}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="inline-block w-3 h-3 shrink-0"
-                    style={{
-                      backgroundColor:
-                        CATEGORY_COLORS[result.category] || '#BFD8D2',
-                    }}
-                  />
-                  <span className="text-sm font-medium text-ink">
-                    {result.category}
-                  </span>
-                </div>
+                <AnimatedNumber
+                  value={Math.round(result.risk_score)}
+                  className="font-heading text-4xl font-bold text-ink"
+                />
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={result.category}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={getTransition(
+                      { duration: DURATION.fast, ease: EASE_OUT },
+                      reducedMotion,
+                    )}
+                    className="flex items-center gap-1.5"
+                  >
+                    <span
+                      className="inline-block w-3 h-3 shrink-0"
+                      style={{
+                        backgroundColor:
+                          CATEGORY_COLORS[result.category] || '#BFD8D2',
+                      }}
+                    />
+                    <span className="text-sm font-medium text-ink">
+                      {result.category}
+                    </span>
+                  </motion.div>
+                </AnimatePresence>
               </div>
 
               {/* Two-Column List of Thermal Indicators */}
@@ -395,9 +464,14 @@ export default function WhatIfPage() {
                           </span>
                         </div>
                         <div className="w-full bg-river/40 h-2">
-                          <div
+                          <motion.div
                             className="bg-ink h-2"
-                            style={{ width: `${pct}%` }}
+                            initial={false}
+                            animate={{ width: `${pct}%` }}
+                            transition={getTransition(
+                              { duration: DURATION.base, ease: EASE_OUT },
+                              reducedMotion,
+                            )}
                           />
                         </div>
                       </div>
@@ -411,121 +485,134 @@ export default function WhatIfPage() {
       </div>
 
       {/* Side-by-Side Comparison Section */}
-      {comparing && comparisonData && (
-        <section className="pt-8 border-t border-river space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-heading text-base font-semibold text-ink">
-              Humidity comparison at 40 °C ({selectedWardObj.name})
-            </h2>
-            <button
-              type="button"
-              onClick={() => setComparing(false)}
-              className="text-xs text-slate hover:text-ink hover:underline"
-            >
-              Close comparison
-            </button>
-          </div>
+      <AnimatePresence>
+        {comparing && comparisonData && (
+          <motion.section
+            key="comparison-section"
+            initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            transition={getTransition(
+              { duration: DURATION.base, ease: EASE_OUT },
+              reducedMotion,
+            )}
+            className="pt-8 border-t border-river space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-base font-semibold text-ink">
+                Humidity comparison at 40 °C ({selectedWardObj.name})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setComparing(false)}
+                className="text-xs text-slate hover:text-ink hover:underline"
+              >
+                Close comparison
+              </button>
+            </div>
 
-          <div className="overflow-x-auto border-t border-river">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-river text-xs text-slate">
-                  <th className="py-2.5 font-normal w-1/3">Indicator</th>
-                  <th className="py-2.5 font-normal text-right w-1/3">
-                    Scenario A (40 °C, 20% RH)
-                  </th>
-                  <th className="py-2.5 font-normal text-right w-1/3">
-                    Scenario B (40 °C, 70% RH)
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="text-sm">
-                <tr className="border-b border-river">
-                  <td className="py-2.5 text-slate text-xs">Risk score</td>
-                  <td className="py-2.5 text-right font-medium tabular-nums">
-                    {Math.round(comparisonData.res20.risk_score)}
-                  </td>
-                  <td className="py-2.5 text-right font-medium tabular-nums">
-                    {Math.round(comparisonData.res70.risk_score)}
-                  </td>
-                </tr>
-                <tr className="border-b border-river">
-                  <td className="py-2.5 text-slate text-xs">Level</td>
-                  <td className="py-2.5 text-right font-medium">
-                    <span
-                      className="inline-block w-2.5 h-2.5 mr-1.5 align-middle"
-                      style={{
-                        backgroundColor:
-                          CATEGORY_COLORS[comparisonData.res20.category] ||
-                          '#BFD8D2',
-                      }}
-                    />
-                    {comparisonData.res20.category}
-                  </td>
-                  <td className="py-2.5 text-right font-medium">
-                    <span
-                      className="inline-block w-2.5 h-2.5 mr-1.5 align-middle"
-                      style={{
-                        backgroundColor:
-                          CATEGORY_COLORS[comparisonData.res70.category] ||
-                          '#BFD8D2',
-                      }}
-                    />
-                    {comparisonData.res70.category}
-                  </td>
-                </tr>
-                <tr className="border-b border-river">
-                  <td className="py-2.5 text-slate text-xs">Feels-like (UTCI)</td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res20.utci_max.toFixed(1)} °C
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res70.utci_max.toFixed(1)} °C
-                  </td>
-                </tr>
-                <tr className="border-b border-river">
-                  <td className="py-2.5 text-slate text-xs">WBGT</td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res20.wbgt_max.toFixed(1)} °C
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res70.wbgt_max.toFixed(1)} °C
-                  </td>
-                </tr>
-                <tr className="border-b border-river">
-                  <td className="py-2.5 text-slate text-xs">Heat Index</td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res20.hi_max.toFixed(1)} °C
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res70.hi_max.toFixed(1)} °C
-                  </td>
-                </tr>
-                <tr className="border-b border-river">
-                  <td className="py-2.5 text-slate text-xs">
-                    Excess deaths range
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res20.excess_deaths_est?.low}–
-                    {comparisonData.res20.excess_deaths_est?.high}{' '}
-                    <span className="text-slate font-normal text-[11px]">
-                      (indicative)
-                    </span>
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums">
-                    {comparisonData.res70.excess_deaths_est?.low}–
-                    {comparisonData.res70.excess_deaths_est?.high}{' '}
-                    <span className="text-slate font-normal text-[11px]">
-                      (indicative)
-                    </span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+            <div className="overflow-x-auto border-t border-river">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-river text-xs text-slate">
+                    <th className="py-2.5 font-normal w-1/3">Indicator</th>
+                    <th className="py-2.5 font-normal text-right w-1/3">
+                      Scenario A (40 °C, 20% RH)
+                    </th>
+                    <th className="py-2.5 font-normal text-right w-1/3">
+                      Scenario B (40 °C, 70% RH)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="text-sm">
+                  <tr className="border-b border-river">
+                    <td className="py-2.5 text-slate text-xs">Risk score</td>
+                    <td className="py-2.5 text-right font-medium tabular-nums">
+                      {Math.round(comparisonData.res20.risk_score)}
+                    </td>
+                    <td className="py-2.5 text-right font-medium tabular-nums">
+                      {Math.round(comparisonData.res70.risk_score)}
+                    </td>
+                  </tr>
+                  <tr className="border-b border-river">
+                    <td className="py-2.5 text-slate text-xs">Level</td>
+                    <td className="py-2.5 text-right font-medium">
+                      <span
+                        className="inline-block w-2.5 h-2.5 mr-1.5 align-middle"
+                        style={{
+                          backgroundColor:
+                            CATEGORY_COLORS[comparisonData.res20.category] ||
+                            '#BFD8D2',
+                        }}
+                      />
+                      {comparisonData.res20.category}
+                    </td>
+                    <td className="py-2.5 text-right font-medium">
+                      <span
+                        className="inline-block w-2.5 h-2.5 mr-1.5 align-middle"
+                        style={{
+                          backgroundColor:
+                            CATEGORY_COLORS[comparisonData.res70.category] ||
+                            '#BFD8D2',
+                        }}
+                      />
+                      {comparisonData.res70.category}
+                    </td>
+                  </tr>
+                  <tr className="border-b border-river">
+                    <td className="py-2.5 text-slate text-xs">
+                      Feels-like (UTCI)
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res20.utci_max.toFixed(1)} °C
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res70.utci_max.toFixed(1)} °C
+                    </td>
+                  </tr>
+                  <tr className="border-b border-river">
+                    <td className="py-2.5 text-slate text-xs">WBGT</td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res20.wbgt_max.toFixed(1)} °C
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res70.wbgt_max.toFixed(1)} °C
+                    </td>
+                  </tr>
+                  <tr className="border-b border-river">
+                    <td className="py-2.5 text-slate text-xs">Heat Index</td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res20.hi_max.toFixed(1)} °C
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res70.hi_max.toFixed(1)} °C
+                    </td>
+                  </tr>
+                  <tr className="border-b border-river">
+                    <td className="py-2.5 text-slate text-xs">
+                      Excess deaths range
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res20.excess_deaths_est?.low}–
+                      {comparisonData.res20.excess_deaths_est?.high}{' '}
+                      <span className="text-slate font-normal text-[11px]">
+                        (indicative)
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums">
+                      {comparisonData.res70.excess_deaths_est?.low}–
+                      {comparisonData.res70.excess_deaths_est?.high}{' '}
+                      <span className="text-slate font-normal text-[11px]">
+                        (indicative)
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
-

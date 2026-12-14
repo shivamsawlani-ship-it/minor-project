@@ -19,7 +19,7 @@ HARD RULES
 - Dashboard = ruled table and large figures, not cards.
 - Icons: Lucide only, one stroke width (1.75), no emoji.
 - No tracked all-caps labels above headings. No "A · B · C" meta strings. No arrows added to button text.
-- No scroll-in animations. Motion only answers a user action: ward colours fade 250ms on day change, ward sheet slides in on click.
+- No scroll-in or decorative animations. Motion only answers a user action or a data change, never on idle. Allowed cases: ward colour fade, sheet slide, number tween, scrubber indicator, what-if tween, alert status change, hold-to-send, route fade. Every animation respects prefers-reduced-motion; durations are 120ms for hover/focus and 250ms for colour and panel changes (never above 300ms except replay autoplay), with ease-out for entering, ease-in-out for moving, and no bounce or overshoot.
 - Copy is plain and specific: "12 wards at High or Extreme today", "Approve and send". Errors say what happened and what to do next.
 - Level is always shown as text as well as colour.
 - Visible keyboard focus (2px Ink outline, 2px offset). Readable on a projector.

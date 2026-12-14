@@ -17,12 +17,73 @@ import {
   CATEGORY_ORDER,
   WARD_ZONES,
 } from '../lib/risk';
+import useReducedMotion from '../hooks/useReducedMotion';
+import Skeleton from '../components/Skeleton';
+
+function ForecastSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true" aria-label="Loading forecast">
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-ink">Forecast</h1>
+        <p className="text-xs text-slate mt-0.5">
+          5-day ward-level risk categories and scores across Ahmedabad.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-8 w-44" />
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-4 w-24 ml-auto" />
+      </div>
+
+      <div className="border border-river bg-paper overflow-hidden h-[580px]">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className="bg-paper p-3 text-left font-normal text-xs text-slate border-b border-r border-river min-w-[200px]">
+                Ward and zone
+              </th>
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <th
+                  key={idx}
+                  className="bg-paper p-3 text-left font-normal text-xs text-slate border-b border-r border-river min-w-[130px] last:border-r-0"
+                >
+                  <Skeleton className="h-4 w-20" />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
+              <tr key={row}>
+                <td className="bg-paper p-3 border-b border-r border-river min-w-[200px]">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-3 w-24 mt-1.5" />
+                </td>
+                {[0, 1, 2, 3, 4].map((col) => (
+                  <td
+                    key={col}
+                    className="p-2 border-b border-r border-river h-16 min-w-[130px] bg-paper last:border-r-0"
+                  >
+                    <Skeleton className="h-full w-full" />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 // In-memory module cache for the 5 parallel requests
 let cachedGridData = null;
 const wardDetailCache = {};
 
 export default function ForecastPage() {
+  const reducedMotion = useReducedMotion();
   const [data, setData] = useState(cachedGridData);
   const [loading, setLoading] = useState(!cachedGridData);
   const [error, setError] = useState(null);
@@ -136,11 +197,7 @@ export default function ForecastPage() {
   }, [selectedWardId]);
 
   if (loading) {
-    return (
-      <div className="py-8 text-xs text-slate">
-        Loading 5-day forecast grid...
-      </div>
-    );
+    return <ForecastSkeleton />;
   }
 
   if (error) {
@@ -288,7 +345,7 @@ export default function ForecastPage() {
                   <tr
                     key={row.ward_id}
                     onClick={() => setSelectedWardId(row.ward_id)}
-                    className={`cursor-pointer transition-none ${
+                    className={`cursor-pointer transition-colors duration-[120ms] ${
                       isSelected ? 'ring-2 ring-ink ring-inset' : ''
                     }`}
                   >
@@ -375,8 +432,16 @@ export default function ForecastPage() {
           </div>
 
           {wardLoading && (
-            <div className="py-4 text-xs text-slate">
-              Loading ward forecast chart...
+            <div className="space-y-4" aria-busy="true" aria-label="Loading ward forecast chart">
+              <Skeleton className="h-44 w-full" />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 border-t border-river">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="space-y-1">
+                    <Skeleton className="h-3.5 w-24" />
+                    <Skeleton className="h-4 w-16" />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -429,7 +494,12 @@ export default function ForecastPage() {
                         position: 'insideTopLeft',
                       }}
                     />
-                    <Bar dataKey="risk_score">
+                    <Bar
+                      dataKey="risk_score"
+                      isAnimationActive={!reducedMotion}
+                      animationDuration={reducedMotion ? 0 : 250}
+                      animationEasing="ease-out"
+                    >
                       <LabelList
                         dataKey="risk_score"
                         position="top"

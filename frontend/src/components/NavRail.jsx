@@ -49,7 +49,7 @@ export default function NavRail() {
                 to={item.to}
                 end={item.to === '/'}
                 className={({ isActive }) =>
-                  `flex items-center gap-2.5 px-4 py-2.5 text-sm transition-none border-l-2 ${
+                  `flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors duration-[120ms] border-l-2 ${
                     isActive
                       ? 'border-ink text-ink font-medium'
                       : 'border-transparent text-slate hover:text-ink'
